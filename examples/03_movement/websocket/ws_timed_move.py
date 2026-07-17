@@ -1,7 +1,7 @@
-"""Run a timed movement sequence over WebSocket control_raw.
+"""Run a timed movement sequence over WebSocket typed EDU control.
 
 Purpose:
-    Demonstrate forward, right, back, left, and step movement over WebSocket.
+    Demonstrate forward, right, back, left, and step EDU movement over WebSocket.
 Risk level:
     Medium. The robot will walk in multiple directions.
 Dependencies:

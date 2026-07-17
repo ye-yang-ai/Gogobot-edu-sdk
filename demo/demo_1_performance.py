@@ -58,8 +58,6 @@ def main() -> int:
         # Or connect by BLE address / platform UUID.
         # dog.connect(address="xx:xx:xx:xx:xx:xx")
 
-        dog.set_special_detection(False)
-
         if ENABLE_EXTRAS:
             print("[Show] Ears up")
             dog.send_ear(EarAction.EAR_STAND)
@@ -116,7 +114,6 @@ def main() -> int:
         dog.send_audio(Tone.STOP)
         dog.reset()
 
-        dog.set_special_detection(True)
         time.sleep(0.3)
 
     print("[Show] Finished.")

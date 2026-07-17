@@ -108,14 +108,12 @@ def main() -> None:
         dog.stop_movement()
         time.sleep(0.3)
 
-        # Disable special detection and TOF avoidance during syn_* adjustments.
-        dog.disable_special_detection()
+        # Disable TOF avoidance during syn_* adjustments.
         dog.set_tof_enable(False)
         try:
             run_sniff_motion(dog)
         finally:
             dog.set_tof_enable(True)
-            dog.enable_special_detection()
         dog.reset()
         print("sniff motion completed")
 

@@ -17,7 +17,7 @@ This page summarizes the public APIs exported from `aidog_sdk`.
 | API | Description |
 |---|---|
 | `perform_action(action, duration=None, count=None, angle=None, timeout_s=20.0)` | Send an interaction action and wait for completion feedback |
-| `send_interaction(action_id, param=None)` | Send raw interaction action ID |
+| `send_interaction(action_id, param=None)` | Send EDU typed interaction action |
 | `send_movement(direction, duration_s=None)` | Start movement; optionally auto-stop after a duration |
 | `start_movement(direction)` | Start movement in a direction |
 | `stop_movement()` | Stop movement |
@@ -61,13 +61,10 @@ set, the SDK sends the action without that parameter.
 
 | API | Description |
 |---|---|
-| `send_ear(ear_action_id)` | Ear action |
-| `send_ear_percentage(percentage)` | Ear position percentage |
-| `enable_special_detection()` | Enable special-state detection |
-| `disable_special_detection()` | Disable special-state detection |
-| `toggle_special_detection()` | Legacy toggle command |
-| `send_expression(expression_id)` | Face expression |
-| `send_audio(tone_id)` | Tone or audio control |
+| `send_ear(ear_action_id)` | EDU typed ear action |
+| `send_ear_percentage(percentage)` | EDU typed ear position percentage |
+| `send_expression(expression_id)` | EDU typed face expression |
+| `send_audio(tone_id)` | EDU typed tone or audio control |
 | `set_volume(volume, verify_tone=None)` | Set speaker volume level `0-4` over BLE config |
 
 ## Sensors
@@ -91,11 +88,11 @@ These APIs require matching firmware support and should be treated as advanced c
 
 | API | Description |
 |---|---|
-| `syn_pose_adjust(items, duration_ms)` | Smooth COG / pose adjustment |
-| `syn_foot_adjust(items, duration_ms)` | Smooth foot X/Z adjustment |
-| `syn_joint_adjust(items, duration_ms)` | Smooth joint delta adjustment |
-| `default_pose_output(roll, pitch, x, z)` | Move to a known baseline pose |
-| `request_basic_mode()` | Request return to basic mode |
+| `syn_pose_adjust(items, duration_ms)` | Smooth COG / pose adjustment over BLE |
+| `syn_foot_adjust(items, duration_ms)` | Smooth foot X/Z adjustment over BLE |
+| `syn_joint_adjust(items, duration_ms)` | Smooth joint delta adjustment over BLE |
+| `default_pose_output(roll, pitch, x, z)` | Move to a known baseline pose over BLE |
+| `request_basic_mode()` | Request return to basic mode over BLE |
 
 ## Low-Level Extension
 

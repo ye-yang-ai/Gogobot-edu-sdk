@@ -68,8 +68,6 @@ def main() -> int:
     with AiDog() as dog:
         connect_robot(dog, args.name_prefix, args.address)
         try:
-            dog.set_special_detection(False)
-
             print("[show] ears + expression")
             dog.send_ear(EarAction.EAR_STAND)
             dog.send_expression(ExpressionAction.YAWN)
@@ -82,7 +80,7 @@ def main() -> int:
             dog.perform_action(Action.NOD, count=3, timeout_s=args.timeout)
 
             print("[show] forward + tone")
-            forward_with_tone(dog, 6.0, Tone.BEAT1)
+            forward_with_tone(dog, 3.0, Tone.BEAT1)
 
             print("[show] right turn 180 deg")
             dog.perform_action(
@@ -104,7 +102,6 @@ def main() -> int:
             try:
                 dog.stop_movement()
                 dog.send_audio(Tone.STOP)
-                dog.set_special_detection(True)
             except Exception:
                 pass
 

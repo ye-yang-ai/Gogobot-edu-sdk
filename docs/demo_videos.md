@@ -24,7 +24,7 @@ it before uploading on a free plan.
 
 Performance sequence:
 
-1. Connect to the robot and disable special detection.
+1. Connect to the robot.
 2. Raise the ears and show a yawn expression.
 3. Shake hand three times.
 4. Nod twice.
@@ -33,7 +33,7 @@ Performance sequence:
 7. Turn right by angle command.
 8. Enter a long slow crouch and switch to a sleepy expression.
 9. Stretch.
-10. Wag tail three times, stop audio, reset, and re-enable special detection.
+10. Wag tail three times, stop audio, and reset.
 
 GitHub player URL: https://github.com/user-attachments/assets/dc8c8bea-d5ef-4b3a-bc0b-4af86d036a9c
 
@@ -50,14 +50,14 @@ Performance sequence:
 1. Connect to the robot.
 2. Move forward for 1.5 seconds.
 3. Show a happy expression and stop movement.
-4. Disable special detection and TOF avoidance for custom adjustment.
+4. Disable TOF avoidance for custom adjustment.
 5. Request basic mode and move to a baseline pose.
 6. Shift all four feet backward to prepare the body.
 7. Lift both front legs and pull them back slightly.
 8. Play the eating tone and show the eat-snack expression twice.
 9. Restore the front-leg lift and X adjustment.
 10. Restore the full-body foot shift.
-11. Request basic mode, restore TOF avoidance, re-enable special detection, and reset.
+11. Request basic mode, restore TOF avoidance, and reset.
 
 GitHub player URL: https://github.com/user-attachments/assets/7a0e693a-2233-4a02-b598-6bd877eeb91f
 
@@ -72,7 +72,7 @@ GitHub player URL: https://github.com/user-attachments/assets/7a0e693a-2233-4a02
 Performance sequence:
 
 1. Connect to the robot.
-2. Disable special detection and enable TOF avoidance.
+2. Enable TOF avoidance.
 3. Raise the ears and play the wake-up tone.
 4. Perform a stretch action.
 5. Stop audio and show a happy expression.
@@ -83,7 +83,7 @@ Performance sequence:
 10. Move backward briefly.
 11. Switch to a sad expression, lower the ears, and play the sad tone.
 12. Perform the `WHINING` action as the tantrum reaction.
-13. Stop audio, restore standing ears, turn off the TOF stream, re-enable special detection, and reset.
+13. Stop audio, restore standing ears, turn off the TOF stream, and reset.
 
 GitHub player URL: https://github.com/user-attachments/assets/2617ad17-811a-44ad-8f8e-68e7ccb64f2c
 

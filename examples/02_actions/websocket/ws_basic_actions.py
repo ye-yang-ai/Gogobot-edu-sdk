@@ -1,7 +1,7 @@
-"""Run a basic robot action over WebSocket control_raw.
+"""Run a basic robot action over WebSocket typed EDU control.
 
 Purpose:
-    Verify that WebSocket mode=0x02 action commands follow the same firmware path as BLE.
+    Verify that WebSocket interaction commands enter the firmware EDU typed path.
 Risk level:
     Medium. The robot will perform the requested body action.
 Dependencies:

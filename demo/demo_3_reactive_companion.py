@@ -158,7 +158,6 @@ def main() -> int:
         connect_robot(dog, args.name_prefix, args.address)
 
         try:
-            dog.disable_special_detection()
             dog.set_tof_enable(True)
 
             wake_up_with_stretch(dog, args.timeout)
@@ -188,7 +187,6 @@ def main() -> int:
                 dog.send_audio(Tone.STOP)
                 dog.request_tof_stream(False)
                 dog.set_tof_enable(True)
-                dog.enable_special_detection()
                 dog.reset()
             except Exception:
                 pass

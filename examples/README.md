@@ -1,6 +1,7 @@
 # Examples
 
-The examples are organized by feature area and transport. Use Bluetooth examples for direct BLE control, and WebSocket examples when the robot is configured to connect to the PC Dev-PC WebSocket host.
+The examples are organized by feature area, with transport-specific examples under
+`bluetooth/` and `websocket/` subfolders.
 
 ## Risk Levels
 
@@ -22,7 +23,7 @@ The examples are organized by feature area and transport. Use Bluetooth examples
 8. `03_movement/bluetooth/ble_directional_move.py`
 9. `03_movement/websocket/ws_directional_move.py`
 10. `05_audio/bidirectional_pcm_ws_host.py`
-11. `06_robot_adjust/safe_pose_adjust.py`
+11. `06_robot_adjust/bluetooth/ble_safe_pose_adjust.py`
 
 ## Directory Structure
 
@@ -57,6 +58,10 @@ examples/
     websocket/
       ws_imu_lan_read.py
       ws_tof_lan_read.py
+  06_robot_adjust/
+    bluetooth/
+      ble_safe_pose_adjust.py
+      ble_custom_action.py
 ```
 
 ## Index
@@ -69,7 +74,7 @@ examples/
 | `02_actions/bluetooth/ble_basic_actions.py` | Run one high-level action over BLE | Medium | `python examples/02_actions/bluetooth/ble_basic_actions.py --action sit_down` |
 | `02_actions/bluetooth/ble_ears_expressions_audio.py` | Control ears, expression, and tone over BLE | Low/Medium | `python examples/02_actions/bluetooth/ble_ears_expressions_audio.py` |
 | `02_actions/bluetooth/ble_choreography.py` | Run a short BLE scripted show | Medium | `python examples/02_actions/bluetooth/ble_choreography.py --yes` |
-| `02_actions/websocket/ws_ears_expressions_audio.py` | Control ears, expression, audio, and special detection over WebSocket | Low/Medium | `python examples/02_actions/websocket/ws_ears_expressions_audio.py --bind 0.0.0.0 --port 8766` |
+| `02_actions/websocket/ws_ears_expressions_audio.py` | Control ears, expression, and audio over WebSocket | Low/Medium | `python examples/02_actions/websocket/ws_ears_expressions_audio.py --bind 0.0.0.0 --port 8766` |
 | `02_actions/websocket/ws_basic_actions.py` | Run one action over WebSocket using `transport="ws"` | Medium | `python examples/02_actions/websocket/ws_basic_actions.py --action sit_down --yes` |
 | `02_actions/websocket/ws_choreography.py` | Run action choreography over WebSocket | Medium | `python examples/02_actions/websocket/ws_choreography.py --yes` |
 | `03_movement/bluetooth/ble_directional_move.py` | Move in one selected direction over BLE | Medium | `python examples/03_movement/bluetooth/ble_directional_move.py --direction forward --duration 2 --yes` |
@@ -81,8 +86,8 @@ examples/
 | `04_sensors/websocket/ws_imu_lan_read.py` | Read LAN WebSocket IMU sensor JSON | Low | `python examples/04_sensors/websocket/ws_imu_lan_read.py --bind 0.0.0.0 --port 8766` |
 | `04_sensors/websocket/ws_tof_lan_read.py` | Read LAN WebSocket TOF sensor JSON | Low | `python examples/04_sensors/websocket/ws_tof_lan_read.py --bind 0.0.0.0 --port 8766` |
 | `05_audio/bidirectional_pcm_ws_host.py` | Run bidirectional PCM audio host | Low | `python examples/05_audio/bidirectional_pcm_ws_host.py --bind 0.0.0.0 --port 8766` |
-| `06_robot_adjust/safe_pose_adjust.py` | Run low-amplitude body/foot adjustment | High | `python examples/06_robot_adjust/safe_pose_adjust.py --yes` |
-| `06_robot_adjust/custom_action.py` | Run custom sniff-like robot-adjustment action | High | `python examples/06_robot_adjust/custom_action.py --yes` |
+| `06_robot_adjust/bluetooth/ble_safe_pose_adjust.py` | Run low-amplitude body/foot adjustment over BLE | High | `python examples/06_robot_adjust/bluetooth/ble_safe_pose_adjust.py --yes` |
+| `06_robot_adjust/bluetooth/ble_custom_action.py` | Run custom sniff-like robot-adjustment action over BLE | High | `python examples/06_robot_adjust/bluetooth/ble_custom_action.py --yes` |
 
 ## Common Arguments
 

@@ -22,12 +22,10 @@ This SDK controls a real quadruped robot. Treat examples as physical robot progr
 
 1. Connect to the robot.
 2. Request or ensure `BASIC_MODE`.
-3. Disable special detection if autonomous behavior may interfere.
-4. Move to a known baseline pose.
-5. Run the custom motion sequence.
-6. Stop movement.
-7. Request `BASIC_MODE` again.
-8. Re-enable special detection when appropriate.
+3. Move to a known baseline pose.
+4. Run the custom motion sequence.
+5. Stop movement.
+6. Request `BASIC_MODE` again.
 
 ## Emergency Stop Behavior
 

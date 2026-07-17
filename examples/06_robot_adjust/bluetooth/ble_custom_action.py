@@ -1,4 +1,4 @@
-"""Run a custom sniff-like robot-adjustment action.
+"""Run a custom sniff-like robot-adjustment action over BLE.
 
 Purpose:
     Demonstrate a custom action built from foot adjustments, expression, and audio.
@@ -7,7 +7,7 @@ Risk level:
 Dependencies:
     pip install -e .
 Run:
-    python examples/06_robot_adjust/custom_action.py --yes
+    python examples/06_robot_adjust/bluetooth/ble_custom_action.py --yes
 Expected result:
     The robot performs a short sniff-like motion and returns to basic mode.
 Exit:
@@ -21,11 +21,11 @@ import sys
 import time
 from pathlib import Path
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from aidog_sdk import AiDog, ExpressionAction, Tone
+from aidog_sdk import AiDog, ExpressionAction, Tone  # noqa: E402
 
 
 def connect_robot(dog: AiDog, name_prefix: str, address: str | None) -> None:
@@ -38,7 +38,9 @@ def connect_robot(dog: AiDog, name_prefix: str, address: str | None) -> None:
 def require_confirmation(yes: bool) -> None:
     if yes:
         return
-    answer = input("HIGH RISK: custom robot adjustment will move feet. Type RUN to continue: ").strip()
+    answer = input(
+        "HIGH RISK: custom robot adjustment will move feet. Type RUN to continue: "
+    ).strip()
     if answer != "RUN":
         raise SystemExit("Cancelled.")
 
@@ -102,11 +104,16 @@ def run_sniff_motion(dog: AiDog, hold_s: float) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run custom robot-adjustment action")
+    parser = argparse.ArgumentParser(description="Run custom BLE robot-adjustment action")
     parser.add_argument("--name-prefix", default="Gogobot", help="BLE name prefix")
     parser.add_argument("--address", default=None, help="BLE address or platform UUID")
     parser.add_argument("--timeout", type=float, default=20.0, help="reserved timeout hint")
-    parser.add_argument("--hold", type=float, default=4.0, help="hold duration during expression/audio")
+    parser.add_argument(
+        "--hold",
+        type=float,
+        default=4.0,
+        help="hold duration during expression/audio",
+    )
     parser.add_argument("--yes", action="store_true", help="run without interactive confirmation")
     args = parser.parse_args()
 
@@ -116,7 +123,6 @@ def main() -> int:
     dog = AiDog()
     try:
         connect_robot(dog, args.name_prefix, args.address)
-        dog.disable_special_detection()
         run_sniff_motion(dog, args.hold)
         print("[custom] sniff motion completed")
         return 0
@@ -127,7 +133,6 @@ def main() -> int:
         try:
             dog.send_audio(Tone.STOP)
             dog.request_basic_mode()
-            dog.enable_special_detection()
             dog.reset()
         except Exception:
             pass

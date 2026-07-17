@@ -142,10 +142,6 @@ class RobotController:
         with self._lock:
             self.dog.send_ear_percentage(percentage, transport="ws")
 
-    def set_special_detection(self, enabled: bool) -> None:
-        with self._lock:
-            self.dog.set_special_detection(enabled, transport="ws")
-
     def send_expression(self, expression: ExpressionAction) -> None:
         with self._lock:
             self.dog.send_expression(expression, transport="ws")
@@ -353,7 +349,6 @@ class UserControlApp:
         self._ear_repeat_until_ms = 0
         self.imu_enabled = tk.BooleanVar(value=False)
         self.tof_enabled = tk.BooleanVar(value=False)
-        self.special_detection_enabled = tk.BooleanVar(value=False)
 
         self._build_ui()
         self.controller.add_imu_listener(self._on_imu)
@@ -436,15 +431,6 @@ class UserControlApp:
         step_btn.pack(fill=tk.X, pady=(0, 6))
         stop_btn = ttk.Button(left, text="停止运动", command=self._stop_movement)
         stop_btn.pack(fill=tk.X)
-
-        special = ttk.LabelFrame(left, text="特殊状态检测")
-        special.pack(fill=tk.X, pady=(16, 0))
-        ttk.Checkbutton(
-            special,
-            text="启用特殊状态检测 / 自主交互",
-            variable=self.special_detection_enabled,
-            command=self._on_special_detection_toggle,
-        ).pack(anchor=tk.W, padx=8, pady=8)
 
         right = ttk.Frame(self.motion_page)
         right.grid(row=0, column=1, sticky="nsew")
@@ -750,11 +736,6 @@ class UserControlApp:
     def _send_latest_ear_percentage(self, seq: int, percentage: int) -> None:
         if seq == self._ear_send_seq:
             self.controller.send_ear_percentage(percentage)
-
-    def _on_special_detection_toggle(self) -> None:
-        enabled = bool(self.special_detection_enabled.get())
-        text = "开启" if enabled else "关闭"
-        self._send_command(f"{text}特殊状态检测", lambda: self.controller.set_special_detection(enabled))
 
     def _send_expression(self, expression: object) -> None:
         assert isinstance(expression, ExpressionAction)

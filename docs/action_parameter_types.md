@@ -119,3 +119,7 @@ Normal actions do not accept an action parameter.
 | 56 | `LAZY_PAT_PAT` | Lazy pat-pat motion |
 | 57 | `CHEEKY_PAW` | Cheeky paw motion |
 | 58 | `WHINING` | Whining motion |
+| 66 | `FAST_DOWN` | Fast crouch for fall protection |
+| 67 | `STARTLE_RECOIL` | Startled recoil motion |
+| 68 | `BARK` | Bark body motion |
+| 69 | `SCARED_INPLACE` | Scared in-place motion |

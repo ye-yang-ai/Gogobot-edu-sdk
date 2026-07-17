@@ -1,7 +1,7 @@
-"""Run one directional movement command over WebSocket control_raw.
+"""Run one directional movement command over WebSocket typed EDU control.
 
 Purpose:
-    Verify WebSocket mode=0x01 movement uses the same SPORT packet as BLE.
+    Verify WebSocket movement enters the firmware EDU typed path.
 Risk level:
     Medium. The robot will walk or step.
 Dependencies:
@@ -17,8 +17,6 @@ Exit:
 from __future__ import annotations
 
 import argparse
-import math
-import struct
 import sys
 import time
 from pathlib import Path
@@ -31,14 +29,6 @@ if str(_REPO_ROOT) not in sys.path:
 from aidog_sdk import AiDog, DevPcWebSocketHost, Movement
 
 
-DIRECTION_TO_STATE = {
-    "forward": 0,
-    "back": 1,
-    "step": 2,
-    "right": 3,
-    "left": 4,
-    "stop": 5,
-}
 MOVEMENTS = {
     "forward": Movement.FORWARD,
     "back": Movement.BACK,
@@ -55,31 +45,6 @@ def require_confirmation(yes: bool) -> None:
     answer = input("This example moves the robot. Type RUN to continue: ").strip()
     if answer != "RUN":
         raise SystemExit("Cancelled.")
-
-
-def build_movement_packet(direction: str) -> list[int]:
-    if direction not in DIRECTION_TO_STATE:
-        raise ValueError(f"Unsupported direction: {direction}")
-    data = [1, DIRECTION_TO_STATE[direction]]
-    data.extend([100 & 0xFF])
-    data.extend([0, 0])
-    data.extend([0, 0])
-    data.extend([0, 0])
-    data.extend([500 >> 8, 500 & 0xFF])
-    data.extend([75 & 0xFF])
-    data.extend([35 & 0xFF])
-    data.extend(struct.pack("<f", 0.5))
-    data.extend(struct.pack("<f", 0.5))
-    data.extend(struct.pack("<f", 0.01))
-    data.extend(struct.pack("<f", 8.0))
-    data.extend(struct.pack("<f", 5.0))
-    data.extend([0])
-    data.extend(struct.pack("<f", 0.5))
-    data.extend(struct.pack("<f", math.radians(0)))
-    data.extend(struct.pack("<f", math.radians(180)))
-    data.extend(struct.pack("<f", math.radians(180)))
-    data.extend(struct.pack("<f", math.radians(0)))
-    return [int(x) & 0xFF for x in data]
 
 
 def get_interaction_status(dog: AiDog) -> tuple[int, Optional[int]]:

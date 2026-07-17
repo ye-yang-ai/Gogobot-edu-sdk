@@ -1,7 +1,7 @@
-"""Run a short action-only choreography over WebSocket control_raw.
+"""Run a short action-only choreography over WebSocket typed EDU control.
 
 Purpose:
-    Verify normal, count-based, and angle-based action packets over WebSocket.
+    Verify normal, count-based, and angle-based EDU action commands over WebSocket.
 Risk level:
     Medium. The robot will perform several body actions.
 Dependencies:

@@ -14,7 +14,7 @@ SDK write packet:
 
 | Constant | Value | Purpose |
 |---|---:|---|
-| `MODE_EAR` | `0x00` | Ear and special detection commands |
+| `MODE_EAR` | `0x00` | Ear commands and legacy low-level special-detection commands |
 | `MODE_SPORT` | `0x01` | Movement / sport control |
 | `MODE_INTERACTION` | `0x02` | High-level action control |
 | `MODE_EXPRESSION` | `0x05` | Face expression control |

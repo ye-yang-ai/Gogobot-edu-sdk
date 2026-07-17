@@ -56,6 +56,7 @@ class _AckRoutingWebSocket:
     def __init__(self, ws: Any, record_ack: Callable[[str], bool]) -> None:
         self._ws = ws
         self._record_ack = record_ack
+        self._aiter = ws.__aiter__()
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._ws, name)
@@ -68,7 +69,7 @@ class _AckRoutingWebSocket:
 
     async def __anext__(self) -> Any:
         while True:
-            message = await self._ws.__anext__()
+            message = await self._aiter.__anext__()
             if isinstance(message, str) and self._record_ack(message):
                 continue
             return message
@@ -276,6 +277,38 @@ class DevPcWebSocketHost:
         if command_id is not None:
             payload["id"] = str(command_id)
         self.send_text(json.dumps(payload, separators=(",", ":")), timeout_s=timeout_s)
+
+    def send_edu_command(
+        self,
+        cmd: str,
+        payload: Optional[Dict[str, object]] = None,
+        *,
+        command_id: Optional[str] = None,
+        timeout_s: float = 3.0,
+    ) -> None:
+        message: Dict[str, object] = {"edu": True, "cmd": str(cmd)}
+        if payload:
+            message.update(dict(payload))
+        if command_id is not None:
+            message["id"] = str(command_id)
+        self.send_text(json.dumps(message, separators=(",", ":")), timeout_s=timeout_s)
+
+    def send_sensor_stream(
+        self,
+        *,
+        imu: Optional[Dict[str, object]] = None,
+        tof: Optional[Dict[str, object]] = None,
+        command_id: Optional[str] = None,
+        timeout_s: float = 3.0,
+    ) -> None:
+        message: Dict[str, object] = {"cmd": "sensor_stream"}
+        if imu is not None:
+            message["imu"] = dict(imu)
+        if tof is not None:
+            message["tof"] = dict(tof)
+        if command_id is not None:
+            message["id"] = str(command_id)
+        self.send_text(json.dumps(message, separators=(",", ":")), timeout_s=timeout_s)
 
     def wait_ack(
         self,

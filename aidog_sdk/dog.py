@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import struct
 import threading
 import time
@@ -51,14 +50,20 @@ MODE_STREAM = 0x09
 # Smooth body/foot/joint adjustment (firmware `remote_control.c` mode=0x0A; aligned with `robot_adjust.c`)
 MODE_ROBOT_ADJUST = 0x0A
 CONFIG_SET_VOLUME = 1
-_SPECIAL_DETECTION_TOGGLE = 15
-_SPECIAL_DETECTION_ENABLE = 100
-_SPECIAL_DETECTION_DISABLE = 101
 _CONTROL_JSON_EDU_MODE = 5
 _CONTROL_JSON_NOOP_MODE = _CONTROL_JSON_EDU_MODE
 _EDU_WS_AUTO_ENTER_DELAY_S = 0.6
 _EDU_WS_AUTO_RETRY_DELAY_S = 0.8
 _EDU_WS_AUTO_RETRY_COUNT = 3
+_EDU_WS_COMMAND_ACK_TIMEOUT_S = 4.0
+_INTERACTION_POLL_INTERVAL_S = 0.2
+_INTERACTION_RELAXED_START_GRACE_S = 5.0
+_INTERACTION_COUNT_REPEAT_WAIT_S = 4.0
+_INTERACTION_COUNT_FIXED_WAIT_S = 3.0
+_INTERACTION_RELAXED_ANGLE_BASE_WAIT_S = 4.0
+_INTERACTION_RELAXED_ANGLE_DEG_PER_S = 25.0
+_INTERACTION_RELAXED_ANGLE_MAX_WAIT_S = 15.0
+_CPG_ACTION_MIN_WAIT_S = 1.5
 
 _RADJ_SUB_POSE = 0x01
 _RADJ_SUB_FOOT = 0x02
@@ -92,6 +97,25 @@ _JOINT_PARAM_ORDER = (
     "joint_3_1",  # Left-rear thigh joint angle
     "joint_3_2",  # Left-rear shin joint angle
 )
+
+_CPG_DIRECT_ACTION_IDS = {
+    int(Action.STEP_INTERACTION),
+    int(Action.FORWARD_INTERACTION),
+    int(Action.BACK_INTERACTION),
+    int(Action.LEFT_INTERACTION),
+    int(Action.RIGHT_INTERACTION),
+    int(Action.LOW_FORWARD_INTERACTION),
+    int(Action.LOW_BACKWARD_INTERACTION),
+    int(Action.LOW_LEFT_INTERACTION),
+    int(Action.LOW_RIGHT_INTERACTION),
+    int(Action.SNIFF_FORWARD_INTERACTION),
+    int(Action.SPACE_BACKWARD_INTERACTION),
+    int(Action.SNIFF_LEFT_INTERACTION),
+    int(Action.SNIFF_RIGHT_INTERACTION),
+    int(Action.SNIFF_STEP_INTERACTION),
+    int(Action.LEFT_ANGLE_INTERACTION),
+    int(Action.RIGHT_ANGLE_INTERACTION),
+}
 
 
 class Movement(IntEnum):
@@ -143,7 +167,6 @@ class AiDog:
         self._notify_lock = threading.Lock()
         self._imu_callbacks: List[Callable[[Dict[str, object]], None]] = []
         self._tof_callbacks: List[Callable[[Dict[str, object]], None]] = []
-        self._special_detection_enabled: Optional[bool] = None
         self._ws_control: Optional[Any] = None
         self._ws_control_seq = 0
         self._edu_lock = threading.RLock()
@@ -158,9 +181,9 @@ class AiDog:
         """Attach a DevPcWebSocketHost for transport="ws" control."""
         self._ws_control = ws_host
 
-    def _auto_enter_edu_mode(self, transport: str) -> None:
+    def _auto_enter_edu_mode(self, transport: str) -> bool:
         if not self._auto_edu:
-            return
+            return False
         channel = str(transport).lower()
         delay_s = _EDU_WS_AUTO_ENTER_DELAY_S if channel == "ws" else 0.0
         retry_delay_s = _EDU_WS_AUTO_RETRY_DELAY_S if channel == "ws" else 0.0
@@ -170,14 +193,20 @@ class AiDog:
         for attempt in range(1, retry_count + 1):
             try:
                 self.enter_edu_mode(transport=channel, lease_ms=self._edu_lease_ms)
-                return
+                return True
             except Exception as exc:
                 logger.warning("Auto EDU enter failed on %s (%s/%s): %s", channel, attempt, retry_count, exc)
                 if attempt < retry_count and retry_delay_s > 0.0:
                     time.sleep(retry_delay_s)
+        return False
 
     def _on_ws_robot_connected(self) -> None:
-        self._auto_enter_edu_mode("ws")
+        if self._auto_enter_edu_mode("ws"):
+            with self._notify_lock:
+                if self._last_interaction_task_status is None:
+                    # WS sensor JSON may omit interaction_task_status; EDU enter settles the body.
+                    self._last_interaction_task_status = 0
+                    self._interaction_status_notify_seq += 1
 
     def _on_ws_robot_disconnected(self) -> None:
         if self._edu_transport == "ws":
@@ -191,6 +220,8 @@ class AiDog:
         if channel == "ws":
             if self._ws_control is None:
                 raise ConnectionError("WebSocket control is not attached.")
+            if (int(mode) & 0xFF) == MODE_ROBOT_ADJUST:
+                raise ValueError("Robot adjustment is BLE-only; WebSocket control_raw is not supported.")
             self._ws_control_seq += 1
             command_id = f"dog-{int(mode) & 0xFF}-{self._ws_control_seq}"
             self._ws_control.send_control_raw(int(mode) & 0xFF, data, command_id=command_id)
@@ -207,15 +238,49 @@ class AiDog:
             return
         raise ValueError(f"Unsupported transport: {transport!r}")
 
+    def _send_edu_command(
+        self,
+        cmd: str,
+        payload: Optional[Mapping[str, object]] = None,
+        *,
+        transport: str = "ble",
+    ) -> None:
+        channel = str(transport).lower()
+        message: Dict[str, object] = {"edu": True, "cmd": str(cmd)}
+        if payload:
+            message.update(dict(payload))
+        if channel == "ble":
+            self._ble.send_control_json(message)
+            return
+        if channel == "ws":
+            if self._ws_control is None:
+                raise ConnectionError("WebSocket control is not attached.")
+            self._ws_control_seq += 1
+            command_id = f"dog-edu-cmd-{self._ws_control_seq}"
+            send_edu_command = getattr(self._ws_control, "send_edu_command", None)
+            if not callable(send_edu_command):
+                raise RuntimeError("WebSocket control does not support typed edu commands.")
+            send_edu_command(str(cmd), message, command_id=command_id)
+            wait_ack = getattr(self._ws_control, "wait_ack", None)
+            if not callable(wait_ack):
+                wait_ack = getattr(self._ws_control, "wait_control_ack", None)
+            if callable(wait_ack):
+                ack = wait_ack(command_id, timeout_s=_EDU_WS_COMMAND_ACK_TIMEOUT_S)
+                if ack is None:
+                    raise TimeoutError(f"WebSocket edu command ack timeout: {command_id}")
+                if ack.get("result") != "accepted":
+                    reason = ack.get("reason_code", "unknown")
+                    raise RuntimeError(f"WebSocket edu command rejected: {reason}")
+            return
+        raise ValueError(f"Unsupported transport: {transport!r}")
+
     def _send_edu_session(self, action: str, *, transport: str = "ble", lease_ms: int = 8000) -> None:
         channel = str(transport).lower()
         lease_value = max(1000, int(lease_ms))
         if channel == "ble":
-            payload: Dict[str, object] = {"mode": _CONTROL_JSON_NOOP_MODE, "lease_ms": lease_value}
-            if action == "heartbeat":
-                payload["edu_heartbeat"] = 1
-            else:
-                payload["edu_enable"] = 1 if action == "enter" else 0
+            if action == "exit":
+                return
+            payload: Dict[str, object] = {"edu": True, "lease_ms": lease_value}
             self._ble.send_control_json(payload)
             return
         if channel == "ws":
@@ -278,6 +343,41 @@ class AiDog:
                     raise RuntimeError(f"WebSocket config rejected: {reason}")
             return
         raise ValueError(f"Unsupported transport: {transport!r}")
+
+    def _send_sensor_stream_config(
+        self,
+        stream_name: str,
+        enable: bool,
+        hz: int,
+        *,
+        transport: str = "ble",
+    ) -> bool:
+        channel = str(transport).lower()
+        if channel == "ble":
+            return False
+        if channel != "ws":
+            raise ValueError(f"Unsupported transport: {transport!r}")
+        if self._ws_control is None:
+            raise ConnectionError("WebSocket control is not attached.")
+        self._ws_control_seq += 1
+        command_id = f"dog-sensor-{stream_name}-{self._ws_control_seq}"
+        send_sensor_stream = getattr(self._ws_control, "send_sensor_stream", None)
+        if not callable(send_sensor_stream):
+            raise RuntimeError("WebSocket control does not support sensor_stream.")
+        config: Dict[str, object] = {"enable": bool(enable), "hz": max(1, min(200, int(hz)))}
+        kwargs: Dict[str, object] = {stream_name: config}
+        send_sensor_stream(command_id=command_id, **kwargs)
+        wait_ack = getattr(self._ws_control, "wait_ack", None)
+        if not callable(wait_ack):
+            wait_ack = getattr(self._ws_control, "wait_control_ack", None)
+        if callable(wait_ack):
+            ack = wait_ack(command_id, timeout_s=1.2)
+            if ack is None:
+                raise TimeoutError(f"WebSocket sensor_stream ack timeout: {command_id}")
+            if ack.get("result") != "accepted":
+                reason = ack.get("reason_code", "unknown")
+                raise RuntimeError(f"WebSocket sensor_stream rejected: {reason}")
+        return True
 
     @staticmethod
     def _normalize_imu_payload(imu: Dict[str, object]) -> Dict[str, object]:
@@ -496,10 +596,15 @@ class AiDog:
         """
         Send an interaction action and wait for firmware completion feedback.
 
-        This method relies on `interaction_task_status` in notify JSON:
+        This method relies on `interaction_task_status` in notify JSON for
+        normal interaction actions:
         - 0: NOT_RUN
         - 1: RUNNING
         - 2: KILLED
+
+        Firmware maps timed walking and angle turning actions onto the CPG
+        timed/angle-motion path. Those actions may not emit interaction task
+        state changes, so the SDK waits for their expected execution window.
 
         Parameters:
         - duration: For TIMER_BASED actions, sent to firmware as action param (uint8 seconds).
@@ -509,6 +614,8 @@ class AiDog:
         # Ensure previous interaction has reached idle before dispatching a new one.
         # This reduces overlap/race between consecutive interaction actions.
         self._wait_until_interaction_idle(timeout_s=6.0)
+        channel = str(transport).lower()
+        use_ws_ack_fallback = channel == "ws"
 
         act = resolve_action(action)
         action_param: Optional[int] = None
@@ -524,6 +631,7 @@ class AiDog:
         elif angle is not None and act in ANGLE_BASED:
             action_param = max(1, min(360, int(angle)))
             is_angle_based = True
+        is_cpg_direct_action = int(act) in _CPG_DIRECT_ACTION_IDS
 
         # With firmware-side param control enabled, one command is enough:
         # - with param -> firmware handles repeat/time internally
@@ -536,7 +644,11 @@ class AiDog:
         elif action_param is not None and is_count_based:
             # Count-based interactions (e.g. shake_hand xN) can be long.
             # Reserve ~4s per repeat plus small fixed overhead.
-            wait_timeout = max(wait_timeout, float(action_param) * 4.0 + 3.0)
+            wait_timeout = max(
+                wait_timeout,
+                float(action_param) * _INTERACTION_COUNT_REPEAT_WAIT_S
+                + _INTERACTION_COUNT_FIXED_WAIT_S,
+            )
         elif action_param is not None and is_angle_based:
             # Firmware angle turn loop has a 12s safety timeout, plus stop settling.
             wait_timeout = max(wait_timeout, 15.0)
@@ -547,11 +659,41 @@ class AiDog:
 
             self.send_interaction(int(act), action_param, transport=transport)
 
+            send_time = time.time()
+            relaxed_min_wait_s = 0.0
+            if (not require_running_state) or use_ws_ack_fallback or is_cpg_direct_action:
+                if is_angle_based:
+                    angle_value = float(action_param if action_param is not None else 90)
+                    relaxed_min_wait_s = min(
+                        wait_timeout,
+                        _INTERACTION_RELAXED_ANGLE_MAX_WAIT_S,
+                        _INTERACTION_RELAXED_ANGLE_BASE_WAIT_S
+                        + angle_value / _INTERACTION_RELAXED_ANGLE_DEG_PER_S,
+                    )
+                elif is_timer_based and action_param is not None:
+                    relaxed_min_wait_s = min(
+                        wait_timeout,
+                        max(_CPG_ACTION_MIN_WAIT_S, float(action_param)),
+                    )
+                elif is_timer_based:
+                    relaxed_min_wait_s = min(wait_timeout, 3.0)
+                elif is_count_based and action_param is not None:
+                    relaxed_min_wait_s = min(
+                        wait_timeout,
+                        max(
+                            _INTERACTION_RELAXED_START_GRACE_S,
+                            float(action_param) * _INTERACTION_COUNT_REPEAT_WAIT_S
+                            + _INTERACTION_COUNT_FIXED_WAIT_S,
+                        ),
+                    )
+                else:
+                    relaxed_min_wait_s = min(wait_timeout, _INTERACTION_RELAXED_START_GRACE_S)
             deadline = time.time() + max(0.1, wait_timeout)
             seen_running = False
             started = False
             finished = False
             while time.time() < deadline:
+                now = time.time()
                 with self._notify_lock:
                     status = self._last_interaction_task_status
                     status_tick_changed = (
@@ -568,17 +710,32 @@ class AiDog:
                     # Require evidence the task actually ran before treating idle as done.
                     # (IMU/TOF-only notifies no longer advance the seq used here.)
                     if (
-                        not require_running_state
-                        or seen_running
+                        seen_running
                         or started
+                        or (
+                            not require_running_state
+                            and now - send_time >= relaxed_min_wait_s
+                        )
+                        or (
+                            is_cpg_direct_action
+                            and now - send_time >= relaxed_min_wait_s
+                        )
                     ):
                         finished = True
                         break
                 if status == 2:
                     return False
+                if (
+                    (use_ws_ack_fallback or is_cpg_direct_action)
+                    and not status_tick_changed
+                    and status in (None, 0)
+                    and now - send_time >= relaxed_min_wait_s
+                ):
+                    finished = True
+                    break
 
                 # Wait for next notify tick; periodic notify is ~1.5s in firmware
-                time.sleep(0.2)
+                time.sleep(_INTERACTION_POLL_INTERVAL_S)
 
             if not finished:
                 return False
@@ -687,27 +844,15 @@ class AiDog:
         if direction not in direction_to_state_map:
             raise ValueError(f"Unsupported direction: {direction}")
 
-        state = direction_to_state_map[direction]
-        data: List[int] = [gait, state]
-        data.extend([100 & 0xFF])  # height mm
-        data.extend([0, 0])  # x offset
-        data.extend([0, 0])  # pitch
-        data.extend([0, 0])  # roll
-        data.extend([500 >> 8, 500 & 0xFF])  # period ms
-        data.extend([75 & 0xFF])  # step length mm
-        data.extend([35 & 0xFF])  # step height mm
-        data.extend(struct.pack("<f", 0.5))
-        data.extend(struct.pack("<f", 0.5))
-        data.extend(struct.pack("<f", 0.01))
-        data.extend(struct.pack("<f", 8.0))
-        data.extend(struct.pack("<f", 5.0))
-        data.extend([0])  # flag
-        data.extend(struct.pack("<f", 0.5))  # duty
-        data.extend(struct.pack("<f", math.radians(0)))  # RF
-        data.extend(struct.pack("<f", math.radians(180)))  # LF
-        data.extend(struct.pack("<f", math.radians(180)))  # RH
-        data.extend(struct.pack("<f", math.radians(0)))  # LH
-        self._send_control(MODE_SPORT, list(data), transport=transport)
+        command = {
+            "FORWARD": "forward",
+            "BACK": "backward",
+            "STEP": "step",
+            "RIGHT": "right",
+            "LEFT": "left",
+            "STOP": "stop",
+        }[direction]
+        self._send_edu_command(command, {"gait": gait}, transport=transport)
 
     def send_interaction(
         self,
@@ -718,73 +863,26 @@ class AiDog:
     ) -> None:
         """Send interaction action with optional param."""
         action_value = int(action_id)
-        data = [action_value & 0xFF, 0]
+        payload: Dict[str, object] = {"value": action_value & 0xFF}
         if param is not None:
             try:
                 is_angle_action = Action(action_value) in ANGLE_BASED
             except ValueError:
                 is_angle_action = False
             if is_angle_action:
-                value = max(0, min(65535, int(param)))
-                data[1:] = [value & 0xFF, (value >> 8) & 0xFF]
+                payload["param"] = max(0, min(65535, int(param)))
             else:
-                data[1] = max(0, min(255, int(param)))
-        self._send_control(MODE_INTERACTION, data, transport=transport)
+                payload["param"] = max(0, min(255, int(param)))
+        self._send_edu_command("interaction", payload, transport=transport)
 
     def send_ear(self, ear_action_id: Union[int, EarAction], *, transport: str = "ble") -> None:
-        """Send ear action ID (MODE_EAR)."""
-        self._send_control(MODE_EAR, [int(ear_action_id) & 0xFF], transport=transport)
+        """Send an EDU typed ear action."""
+        self._send_edu_command("ear", {"value": int(ear_action_id) & 0xFF}, transport=transport)
 
     def send_ear_percentage(self, percentage: int, *, transport: str = "ble") -> None:
-        """Send ear position percentage (command 14)."""
+        """Send an EDU typed ear position percentage."""
         p = max(0, min(100, int(percentage)))
-        self._send_control(MODE_EAR, [14, p], transport=transport)
-
-    def toggle_special_detection(self, *, transport: str = "ble") -> None:
-        """Toggle special-state detection / autonomous interaction (command 15)."""
-        self._send_control(MODE_EAR, [_SPECIAL_DETECTION_TOGGLE], transport=transport)
-        if self._special_detection_enabled is not None:
-            self._special_detection_enabled = not self._special_detection_enabled
-
-    def set_special_detection(
-        self,
-        enable: bool,
-        *,
-        assume_current: Optional[bool] = None,
-        transport: str = "ble",
-    ) -> None:
-        """
-        Set special-state detection to an explicit ON/OFF target.
-
-        On updated firmware this maps to explicit MODE_EAR commands:
-        - 100: enable special detection + non-operated timer
-        - 101: disable special detection + non-operated timer
-
-        For backward compatibility, ``assume_current`` is accepted but ignored.
-        """
-        _ = assume_current
-        target = bool(enable)
-        cmd = _SPECIAL_DETECTION_ENABLE if target else _SPECIAL_DETECTION_DISABLE
-        self._send_control(MODE_EAR, [cmd], transport=transport)
-        self._special_detection_enabled = target
-
-    def enable_special_detection(
-        self,
-        *,
-        assume_current: Optional[bool] = None,
-        transport: str = "ble",
-    ) -> None:
-        """Explicitly enable special-state detection."""
-        self.set_special_detection(True, assume_current=assume_current, transport=transport)
-
-    def disable_special_detection(
-        self,
-        *,
-        assume_current: Optional[bool] = None,
-        transport: str = "ble",
-    ) -> None:
-        """Explicitly disable special-state detection."""
-        self.set_special_detection(False, assume_current=assume_current, transport=transport)
+        self._send_edu_command("ear_percentage", {"value": p}, transport=transport)
 
     def set_tof_enable(self, enable: bool) -> None:
         """
@@ -853,11 +951,11 @@ class AiDog:
         transport: str = "ble",
     ) -> None:
         """Send expression ID."""
-        self._send_control(MODE_EXPRESSION, [int(expression_id) & 0xFF], transport=transport)
+        self._send_edu_command("expression", {"value": int(expression_id) & 0xFF}, transport=transport)
 
     def send_audio(self, tone_id: Union[int, Tone], *, transport: str = "ble") -> None:
         """Send audio control ID (0=stop, >0=play)."""
-        self._send_control(MODE_AUDIO, [int(tone_id) & 0xFF], transport=transport)
+        self._send_edu_command("audio", {"value": int(tone_id) & 0xFF}, transport=transport)
 
     def set_volume(
         self,
@@ -868,13 +966,13 @@ class AiDog:
         transport: str = "ble",
     ) -> None:
         """
-        Set robot volume through the firmware config channel.
+        Set robot volume through the firmware EDU control channel.
 
         Current firmware uses 5 levels: 0=mute, 4=max. When ``verify_tone`` is
         provided, the SDK plays that tone after the setting is sent.
         """
         level = max(0, min(4, int(volume)))
-        self._send_config({"cmd": CONFIG_SET_VOLUME, "volume": level}, transport=transport)
+        self._send_edu_command("volume", {"value": level}, transport=transport)
         if verify_tone is not None:
             delay = max(0.0, float(verify_delay_s))
             if delay:
@@ -928,7 +1026,7 @@ class AiDog:
         duration_ms: int,
     ) -> None:
         """
-        Use BLE to call the firmware ``syn_pose_adjust``: within *duration_ms*,
+        Call the firmware ``syn_pose_adjust``: within *duration_ms*,
         interpolate smoothly from *now* to *end* (same semantics as the firmware
         ``time`` parameter; milliseconds).
 
@@ -1103,6 +1201,8 @@ class AiDog:
         - Enable: [cmd_enable, hz]
         - Disable: [cmd_disable]
         """
+        if self._send_sensor_stream_config("imu", enable, hz, transport=transport):
+            return
         if enable:
             self._send_control(
                 int(mode) & 0xFF,
@@ -1158,6 +1258,8 @@ class AiDog:
         - Enable: [cmd_enable, hz]
         - Disable: [cmd_disable]
         """
+        if self._send_sensor_stream_config("tof", enable, hz, transport=transport):
+            return
         if enable:
             self._send_control(
                 int(mode) & 0xFF,

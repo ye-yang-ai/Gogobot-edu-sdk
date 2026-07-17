@@ -89,7 +89,10 @@ class Action(IntEnum):
     SNIFF_STEP_INTERACTION           = 63  # Sniff step in place (timed)
     LEFT_ANGLE_INTERACTION           = 64  # Turn left by angle
     RIGHT_ANGLE_INTERACTION          = 65  # Turn right by angle
-
+    FAST_DOWN                        = 66  # Fast crouch for fall protection
+    STARTLE_RECOIL                   = 67  # Startled recoil motion
+    BARK                             = 68  # Bark body motion
+    SCARED_INPLACE                   = 69  # Scared in-place motion
     # aliases (same numeric IDs)
     LOW_FORWARD_AND_BACKWARD = 34
     LOW_FORWARD = 35
@@ -182,6 +185,10 @@ ACTION_SPECS: Dict[Action, ActionSpec] = {
     Action.LAZY_PAT_PAT: ActionSpec(Action.LAZY_PAT_PAT, ParameterType.NORMAL, None, "Lazy pat-pat motion"),
     Action.CHEEKY_PAW: ActionSpec(Action.CHEEKY_PAW, ParameterType.NORMAL, None, "Cheeky paw motion"),
     Action.WHINING: ActionSpec(Action.WHINING, ParameterType.NORMAL, None, "Whining motion"),
+    Action.FAST_DOWN: ActionSpec(Action.FAST_DOWN, ParameterType.NORMAL, None, "Fast crouch for fall protection"),
+    Action.STARTLE_RECOIL: ActionSpec(Action.STARTLE_RECOIL, ParameterType.NORMAL, None, "Startled recoil motion"),
+    Action.BARK: ActionSpec(Action.BARK, ParameterType.NORMAL, None, "Bark body motion"),
+    Action.SCARED_INPLACE: ActionSpec(Action.SCARED_INPLACE, ParameterType.NORMAL, None, "Scared in-place motion"),
     Action.SNIFF_FORWARD_INTERACTION: ActionSpec(Action.SNIFF_FORWARD_INTERACTION, ParameterType.TIME, 3, "Sniff forward"),
     Action.SPACE_BACKWARD_INTERACTION: ActionSpec(Action.SPACE_BACKWARD_INTERACTION, ParameterType.TIME, 3, "Space-walk backward"),
     Action.SNIFF_LEFT_INTERACTION: ActionSpec(Action.SNIFF_LEFT_INTERACTION, ParameterType.TIME, 3, "Sniff left turn"),
@@ -274,6 +281,9 @@ ACTION_ALIASES: Dict[str, Action] = {
     "lazy_pat_pat":               Action.LAZY_PAT_PAT,
     "cheeky_paw":                 Action.CHEEKY_PAW,
     "whining":                    Action.WHINING,
+    "startle_recoil":             Action.STARTLE_RECOIL,
+    "bark":                       Action.BARK,
+    "scared_inplace":             Action.SCARED_INPLACE,
     "sniff_forward":              Action.SNIFF_FORWARD_INTERACTION,
     "space_backward":             Action.SPACE_BACKWARD_INTERACTION,
     "sniff_left":                 Action.SNIFF_LEFT_INTERACTION,
@@ -319,6 +329,9 @@ ACTION_ALIASES: Dict[str, Action] = {
     "撒娇拍桌面": Action.LAZY_PAT_PAT,
     "脸颊招财": Action.CHEEKY_PAW,
     "撒泼打滚": Action.WHINING,
+    "吓一跳后缩": Action.STARTLE_RECOIL,
+    "吠叫": Action.BARK,
+    "原地害怕": Action.SCARED_INPLACE,
     "嗅探前进": Action.SNIFF_FORWARD_INTERACTION,
     "嗅探左转": Action.SNIFF_LEFT_INTERACTION,
     "嗅探右转": Action.SNIFF_RIGHT_INTERACTION,
@@ -340,7 +353,7 @@ INTERACTION_ACTION_NAMES: List[str] = [
     "EXCITED_INSPACE", "LAZY_PAT_PAT", "CHEEKY_PAW", "WHINING",
     "SNIFF_FORWARD_INTERACTION", "SPACE_BACKWARD_INTERACTION", "SNIFF_LEFT_INTERACTION",
     "SNIFF_RIGHT_INTERACTION", "SNIFF_STEP_INTERACTION", "LEFT_ANGLE_INTERACTION",
-    "RIGHT_ANGLE_INTERACTION",
+    "RIGHT_ANGLE_INTERACTION", "FAST_DOWN", "STARTLE_RECOIL", "BARK", "SCARED_INPLACE",
 ]
 
 
@@ -359,6 +372,7 @@ class EarAction(IntEnum):
     EAR_STAND_LEFT_AND_RIGHT = 11
     EAR_FOR_WINK = 12
     EAR_FOR_VIDEO = 13
+    EAR_PERCENTAGE_BASIC = 14
     SPECIAL_DETECTION_AND_NOT_OPERATED_TOGGLE_BASIC = 15
     EAR_FLICK_EXCITED = 16
     EAR_FLICK_LEFT_QUICK = 17
@@ -378,7 +392,7 @@ EAR_ACTION_NAMES: List[str] = [
     "EAR_PEAR1", "EAR_PEAR2", "EAR_PEAR3",
     "EAR_STAND", "EAR_STAND_LEFT", "EAR_STAND_RIGHT", "EAR_STAND_LEFT_AND_RIGHT",
     "EAR_FOR_WINK", "EAR_FOR_VIDEO",
-    "SPECIAL_DETECTION_AND_NOT_OPERATED_TOGGLE_BASIC",
+    "EAR_PERCENTAGE_BASIC", "SPECIAL_DETECTION_AND_NOT_OPERATED_TOGGLE_BASIC",
     "EAR_FLICK_EXCITED", "EAR_FLICK_LEFT_QUICK", "EAR_FLICK_RIGHT_QUICK", "EAR_FLICK_ALTERNATE",
     "EAR_FLICK_LEFT_AND_RIGHT_UP", "EAR_FLICK_RANDOM", "EAR_WIGGLE_SUBTLE_SELF_STABLE",
     "EAR_FLICK_RANDOM_NEGATIVE", "EAR_FLICK_RANDOM_POSITIVE", "EAR_BREATHE", "EAR_DOWN",

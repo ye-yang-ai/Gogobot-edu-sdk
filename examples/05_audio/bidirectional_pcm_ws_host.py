@@ -8,8 +8,12 @@ Dependencies:
     pip install -e ".[bidir_audio]"
 Firmware:
     DEV_PC_AUDIO_WS_ENABLE=1 and DEV_PC_AUDIO_WS_URL points to this PC.
+Audio devices:
+    List PC audio devices before choosing input/output indexes:
+    python -c "import sounddevice as sd; print(sd.query_devices())"
 Run:
     python examples/05_audio/bidirectional_pcm_ws_host.py --bind 0.0.0.0 --port 8766
+    python examples/05_audio/bidirectional_pcm_ws_host.py --input-device 1 --output-device 3
     python examples/05_audio/bidirectional_pcm_ws_host.py --no-audio
 Expected result:
     The terminal reports the robot WebSocket connection and audio frame flow.
@@ -22,6 +26,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -34,6 +39,8 @@ from aidog_sdk import DevPcWebSocketHost
 SAMPLE_RATE = 16000
 CHANNELS = 1
 CHUNK = 320
+REALTIME_QUEUE_FRAMES = 20
+DROP_REPORT_INTERVAL_S = 5.0
 
 try:
     import numpy as np
@@ -59,6 +66,42 @@ def resample_mono_int16(x: "np.ndarray", src_sr: int, dst_sr: int) -> "np.ndarra
     return np.interp(t_dst, t_src, x_f).astype(np.int16)
 
 
+class DropStats:
+    def __init__(self) -> None:
+        self.mic = 0
+        self.play = 0
+        self._last_report = time.monotonic()
+
+    def record(self, name: str) -> None:
+        if name == "mic":
+            self.mic += 1
+        elif name == "play":
+            self.play += 1
+
+        now = time.monotonic()
+        if now - self._last_report < DROP_REPORT_INTERVAL_S:
+            return
+        self._last_report = now
+        if self.mic or self.play:
+            print(f"[audio] dropped frames: mic={self.mic} play={self.play}")
+
+
+def put_drop_oldest(q: asyncio.Queue[bytes], item: bytes) -> bool:
+    try:
+        q.put_nowait(item)
+        return True
+    except asyncio.QueueFull:
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+        try:
+            q.put_nowait(item)
+            return False
+        except asyncio.QueueFull:
+            return False
+
+
 async def handle_client(
     ws,
     no_audio: bool,
@@ -68,11 +111,15 @@ async def handle_client(
     peer = getattr(ws, "remote_address", None)
     print(f"[host] connected: {peer}")
     stop = asyncio.Event()
-    play_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=100)
+    closing = threading.Event()
+    drop_stats = DropStats()
+    play_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=REALTIME_QUEUE_FRAMES)
 
     async def from_robot() -> None:
         try:
             async for msg in ws:
+                if closing.is_set():
+                    break
                 if isinstance(msg, str):
                     continue
                 if isinstance(msg, (bytes, bytearray)):
@@ -80,10 +127,12 @@ async def handle_client(
                     if no_audio:
                         print(f"[uplink] bytes={len(data)}")
                     else:
-                        await play_q.put(data)
+                        if not put_drop_oldest(play_q, data):
+                            drop_stats.record("play")
         except Exception as exc:
             print(f"[host] receive ended: {exc}")
         finally:
+            closing.set()
             stop.set()
 
     async def to_robot() -> None:
@@ -110,25 +159,35 @@ async def handle_client(
 
             bytes_per_chunk = CHUNK * 2
             mono_buf = bytearray()
-            mic_send_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=200)
+            mic_send_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=REALTIME_QUEUE_FRAMES)
+
+            def enqueue_mic_chunk(chunk: bytes) -> None:
+                if closing.is_set():
+                    return
+                if not put_drop_oldest(mic_send_q, chunk):
+                    drop_stats.record("mic")
 
             def callback(indata, frames, time_info, status) -> None:
                 _ = frames, time_info, status
                 nonlocal mono_buf
+                if closing.is_set():
+                    return
                 try:
                     mono_16k = resample_mono_int16(indata[:, 0], mic_sr, SAMPLE_RATE)
                     mono_buf.extend(mono_16k.tobytes())
                     while len(mono_buf) >= bytes_per_chunk:
                         chunk = bytes(mono_buf[:bytes_per_chunk])
                         del mono_buf[:bytes_per_chunk]
-                        loop.call_soon_threadsafe(mic_send_q.put_nowait, chunk)
+                        loop.call_soon_threadsafe(enqueue_mic_chunk, chunk)
                 except Exception:
                     return
 
             kwargs["callback"] = callback
             with sd.InputStream(**kwargs):
-                while not stop.is_set():
+                while not closing.is_set():
                     chunk = await mic_send_q.get()
+                    if closing.is_set():
+                        break
                     await ws.send(chunk)
         except Exception as exc:
             print(f"[host] microphone capture failed: {exc}")
@@ -168,8 +227,10 @@ async def handle_client(
         asyncio.create_task(play_from_robot()),
     ]
     await stop.wait()
+    closing.set()
     for task in tasks:
         task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
     print("[host] connection closed")
 
 
