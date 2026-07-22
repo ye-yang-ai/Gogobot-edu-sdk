@@ -28,6 +28,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from ._ble import BleTransport
 from .actions import (
     ANGLE_BASED,
+    ANGLE_DEFAULT_DEG,
+    ANGLE_MAX_DEG,
     COUNT_BASED,
     TIMER_BASED,
     Action,
@@ -60,10 +62,13 @@ _INTERACTION_POLL_INTERVAL_S = 0.2
 _INTERACTION_RELAXED_START_GRACE_S = 5.0
 _INTERACTION_COUNT_REPEAT_WAIT_S = 4.0
 _INTERACTION_COUNT_FIXED_WAIT_S = 3.0
-_INTERACTION_RELAXED_ANGLE_BASE_WAIT_S = 4.0
-_INTERACTION_RELAXED_ANGLE_DEG_PER_S = 25.0
-_INTERACTION_RELAXED_ANGLE_MAX_WAIT_S = 15.0
 _CPG_ACTION_MIN_WAIT_S = 1.5
+_ANGLE_STOP_COMPENSATION_DEG = 3.0
+_ANGLE_TIMEOUT_MIN_S = 12
+_ANGLE_TIMEOUT_DEG_PER_S = 10
+_ANGLE_TIMEOUT_MARGIN_S = 5
+_ANGLE_WAIT_SETTLE_S = 3.0
+_ANGLE_IMU_LATCH_WAIT_S = 0.5
 
 _RADJ_SUB_POSE = 0x01
 _RADJ_SUB_FOOT = 0x02
@@ -118,6 +123,46 @@ _CPG_DIRECT_ACTION_IDS = {
 }
 
 
+def _effective_angle_degrees(angle_deg: int) -> int:
+    if angle_deg <= 0:
+        return ANGLE_DEFAULT_DEG
+    return min(angle_deg, ANGLE_MAX_DEG)
+
+
+def _angle_completion_delta(angle_deg: int) -> float:
+    return max(1.0, float(_effective_angle_degrees(angle_deg)) - _ANGLE_STOP_COMPENSATION_DEG)
+
+
+def _angle_wait_timeout_s(angle_deg: int) -> float:
+    effective_angle = _effective_angle_degrees(angle_deg)
+    firmware_timeout = max(
+        _ANGLE_TIMEOUT_MIN_S,
+        (effective_angle + _ANGLE_TIMEOUT_DEG_PER_S - 1) // _ANGLE_TIMEOUT_DEG_PER_S
+        + _ANGLE_TIMEOUT_MARGIN_S,
+    )
+    return float(firmware_timeout) + _ANGLE_WAIT_SETTLE_S
+
+
+def _continuous_angle_delta(now_deg: float, start_deg: float) -> float:
+    return abs(now_deg - start_deg)
+
+
+def _imu_yaw_deg(imu: Optional[Mapping[str, object]]) -> Optional[float]:
+    if not imu:
+        return None
+
+    yaw = imu.get("yaw_deg")
+    if isinstance(yaw, (int, float)):
+        return float(yaw)
+
+    angle_deg = imu.get("angle_deg")
+    if isinstance(angle_deg, Mapping):
+        yaw = angle_deg.get("yaw")
+        if isinstance(yaw, (int, float)):
+            return float(yaw)
+    return None
+
+
 class Movement(IntEnum):
     FORWARD = 0x01
     BACK = 0x02
@@ -164,6 +209,7 @@ class AiDog:
         self._last_tof_data: Optional[Dict[str, object]] = None
         # Increments only when a notify JSON includes interaction_task_status (not on IMU/TOF-only packets).
         self._interaction_status_notify_seq = 0
+        self._imu_notify_seq = 0
         self._notify_lock = threading.Lock()
         self._imu_callbacks: List[Callable[[Dict[str, object]], None]] = []
         self._tof_callbacks: List[Callable[[Dict[str, object]], None]] = []
@@ -470,6 +516,7 @@ class AiDog:
                 self._interaction_status_notify_seq += 1
                 self._last_interaction_task_status = parsed_status
             if parsed_imu is not None:
+                self._imu_notify_seq += 1
                 self._last_imu_data = parsed_imu
             if parsed_tof is not None:
                 self._last_tof_data = parsed_tof
@@ -629,7 +676,7 @@ class AiDog:
             action_param = max(1, min(255, int(duration)))
             is_timer_based = True
         elif angle is not None and act in ANGLE_BASED:
-            action_param = max(1, min(360, int(angle)))
+            action_param = _effective_angle_degrees(int(angle))
             is_angle_based = True
         is_cpg_direct_action = int(act) in _CPG_DIRECT_ACTION_IDS
 
@@ -650,10 +697,26 @@ class AiDog:
                 + _INTERACTION_COUNT_FIXED_WAIT_S,
             )
         elif action_param is not None and is_angle_based:
-            # Firmware angle turn loop has a 12s safety timeout, plus stop settling.
-            wait_timeout = max(wait_timeout, 15.0)
+            wait_timeout = max(wait_timeout, _angle_wait_timeout_s(action_param))
 
         for _ in range(repeat):
+            angle_action = action_param is not None and is_angle_based
+            start_yaw_deg: Optional[float] = None
+            if angle_action:
+                imu_deadline = time.time() + _ANGLE_IMU_LATCH_WAIT_S
+                with self._notify_lock:
+                    start_imu_seq = self._imu_notify_seq
+                while time.time() < imu_deadline:
+                    with self._notify_lock:
+                        if self._imu_notify_seq > start_imu_seq:
+                            start_yaw_deg = _imu_yaw_deg(self._last_imu_data)
+                            if start_yaw_deg is not None:
+                                break
+                    time.sleep(0.05)
+                if start_yaw_deg is None:
+                    with self._notify_lock:
+                        start_yaw_deg = _imu_yaw_deg(self._last_imu_data)
+
             with self._notify_lock:
                 start_status_seq = self._interaction_status_notify_seq
 
@@ -663,13 +726,7 @@ class AiDog:
             relaxed_min_wait_s = 0.0
             if (not require_running_state) or use_ws_ack_fallback or is_cpg_direct_action:
                 if is_angle_based:
-                    angle_value = float(action_param if action_param is not None else 90)
-                    relaxed_min_wait_s = min(
-                        wait_timeout,
-                        _INTERACTION_RELAXED_ANGLE_MAX_WAIT_S,
-                        _INTERACTION_RELAXED_ANGLE_BASE_WAIT_S
-                        + angle_value / _INTERACTION_RELAXED_ANGLE_DEG_PER_S,
-                    )
+                    relaxed_min_wait_s = wait_timeout
                 elif is_timer_based and action_param is not None:
                     relaxed_min_wait_s = min(
                         wait_timeout,
@@ -699,6 +756,7 @@ class AiDog:
                     status_tick_changed = (
                         self._interaction_status_notify_seq > start_status_seq
                     )
+                    current_yaw_deg = _imu_yaw_deg(self._last_imu_data)
 
                 if status == 1:
                     seen_running = True
@@ -718,15 +776,33 @@ class AiDog:
                         )
                         or (
                             is_cpg_direct_action
+                            and not angle_action
                             and now - send_time >= relaxed_min_wait_s
                         )
                     ):
                         finished = True
                         break
+                if (
+                    angle_action
+                    and action_param is not None
+                    and start_yaw_deg is not None
+                    and current_yaw_deg is not None
+                    and _continuous_angle_delta(current_yaw_deg, start_yaw_deg)
+                    >= _angle_completion_delta(action_param)
+                ):
+                    self.reset(transport=transport)
+                    finished = True
+                    break
                 if status == 2:
+                    if angle_action:
+                        try:
+                            self.reset(transport=transport)
+                        except Exception:
+                            pass
                     return False
                 if (
                     (use_ws_ack_fallback or is_cpg_direct_action)
+                    and not angle_action
                     and not status_tick_changed
                     and status in (None, 0)
                     and now - send_time >= relaxed_min_wait_s
@@ -735,9 +811,14 @@ class AiDog:
                     break
 
                 # Wait for next notify tick; periodic notify is ~1.5s in firmware
-                time.sleep(_INTERACTION_POLL_INTERVAL_S)
+                time.sleep(0.05 if angle_action else _INTERACTION_POLL_INTERVAL_S)
 
             if not finished:
+                if angle_action:
+                    try:
+                        self.reset(transport=transport)
+                    except Exception:
+                        pass
                 return False
 
         return True
@@ -870,7 +951,7 @@ class AiDog:
             except ValueError:
                 is_angle_action = False
             if is_angle_action:
-                payload["param"] = max(0, min(65535, int(param)))
+                payload["param"] = _effective_angle_degrees(int(param))
             else:
                 payload["param"] = max(0, min(255, int(param)))
         self._send_edu_command("interaction", payload, transport=transport)

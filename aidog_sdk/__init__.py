@@ -32,6 +32,8 @@ from .dog import (
 from .actions import (
     ACTION_ALIASES,
     ANGLE_BASED,
+    ANGLE_DEFAULT_DEG,
+    ANGLE_MAX_DEG,
     COUNT_BASED,
     EAR_ACTION_NAMES,
     EXPRESSION_ACTION_NAMES,
@@ -68,6 +70,8 @@ __all__ = [
     "TONE_LIST",
     "ACTION_ALIASES",
     "ANGLE_BASED",
+    "ANGLE_DEFAULT_DEG",
+    "ANGLE_MAX_DEG",
     "TIMER_BASED",
     "COUNT_BASED",
     "resolve_action",

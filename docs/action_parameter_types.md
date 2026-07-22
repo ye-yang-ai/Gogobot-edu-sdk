@@ -72,7 +72,8 @@ dog.perform_action(Action.WAG_TAIL, count=5)
 
 ## Angle Based Actions
 
-Angle based actions accept an `angle` parameter. If no parameter is provided, the default value is 90 degrees.
+Angle based actions accept an `angle` parameter. If no parameter is provided, the
+default value is 90 degrees. Values above 1080 degrees are clamped to 1080 degrees.
 
 | ID | Enum | Default `angle` | Description |
 |---:|---|---:|---|

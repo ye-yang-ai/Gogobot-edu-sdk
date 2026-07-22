@@ -1,4 +1,7 @@
-from aidog_sdk import Action, AiDog
+import threading
+import time
+
+from aidog_sdk import ANGLE_MAX_DEG, Action, AiDog
 
 
 class FakeBle:
@@ -55,6 +58,126 @@ def test_send_interaction_angle_param_uses_typed_u16_value():
             "value": int(Action.LEFT_ANGLE_INTERACTION),
             "param": 300,
         }
+    ]
+
+
+def test_send_interaction_angle_param_allows_multiturn_value():
+    dog = make_dog()
+
+    dog.send_interaction(int(Action.RIGHT_ANGLE_INTERACTION), 720)
+
+    assert dog._ble.sent == []
+    assert dog._ble.json_sent == [
+        {
+            "edu": True,
+            "cmd": "interaction",
+            "value": int(Action.RIGHT_ANGLE_INTERACTION),
+            "param": 720,
+        }
+    ]
+
+
+def test_send_interaction_angle_param_clamps_to_max():
+    dog = make_dog()
+
+    dog.send_interaction(int(Action.LEFT_ANGLE_INTERACTION), 2000)
+
+    assert dog._ble.sent == []
+    assert dog._ble.json_sent == [
+        {
+            "edu": True,
+            "cmd": "interaction",
+            "value": int(Action.LEFT_ANGLE_INTERACTION),
+            "param": ANGLE_MAX_DEG,
+        }
+    ]
+
+
+def test_send_interaction_angle_zero_uses_default_90():
+    dog = make_dog()
+
+    dog.send_interaction(int(Action.LEFT_ANGLE_INTERACTION), 0)
+
+    assert dog._ble.sent == []
+    assert dog._ble.json_sent == [
+        {
+            "edu": True,
+            "cmd": "interaction",
+            "value": int(Action.LEFT_ANGLE_INTERACTION),
+            "param": 90,
+        }
+    ]
+
+
+def test_perform_action_angle_keeps_360_as_full_rotation():
+    dog = make_dog()
+    dog.feed_sensor_stream_json('{"imu":{"yaw":0,"pitch":0,"roll":0}}')
+    final_yaw_sent = threading.Event()
+
+    def feed_yaw_progress():
+        time.sleep(0.08)
+        dog.feed_sensor_stream_json('{"imu":{"yaw":0,"pitch":0,"roll":0}}')
+        time.sleep(0.08)
+        dog.feed_sensor_stream_json('{"imu":{"yaw":90000,"pitch":0,"roll":0}}')
+        time.sleep(0.2)
+        final_yaw_sent.set()
+        dog.feed_sensor_stream_json('{"imu":{"yaw":357000,"pitch":0,"roll":0}}')
+
+    feeder = threading.Thread(target=feed_yaw_progress)
+    feeder.start()
+
+    ok = dog.perform_action(
+        Action.LEFT_ANGLE_INTERACTION,
+        angle=360,
+        timeout_s=2.0,
+    )
+    returned_after_final_yaw = final_yaw_sent.is_set()
+    feeder.join()
+
+    assert ok is True
+    assert returned_after_final_yaw is True
+    assert dog._ble.json_sent == [
+        {
+            "edu": True,
+            "cmd": "interaction",
+            "value": int(Action.LEFT_ANGLE_INTERACTION),
+            "param": 360,
+        },
+        {"edu": True, "cmd": "stop", "gait": 1},
+        {"edu": True, "cmd": "interaction", "value": int(Action.STOP_INTERACTION)},
+    ]
+
+
+def test_perform_action_angle_clamps_completion_target_to_1080():
+    dog = make_dog()
+    dog.feed_sensor_stream_json('{"imu":{"yaw":0,"pitch":0,"roll":0}}')
+
+    def feed_yaw_progress():
+        time.sleep(0.08)
+        dog.feed_sensor_stream_json('{"imu":{"yaw":0,"pitch":0,"roll":0}}')
+        time.sleep(0.08)
+        dog.feed_sensor_stream_json('{"imu":{"yaw":1078000,"pitch":0,"roll":0}}')
+
+    feeder = threading.Thread(target=feed_yaw_progress)
+    feeder.start()
+
+    ok = dog.perform_action(
+        Action.RIGHT_ANGLE_INTERACTION,
+        angle=2000,
+        timeout_s=2.0,
+    )
+    feeder.join()
+
+    assert ok is True
+    assert dog._ble.json_sent == [
+        {
+            "edu": True,
+            "cmd": "interaction",
+            "value": int(Action.RIGHT_ANGLE_INTERACTION),
+            "param": ANGLE_MAX_DEG,
+        },
+        {"edu": True, "cmd": "stop", "gait": 1},
+        {"edu": True, "cmd": "interaction", "value": int(Action.STOP_INTERACTION)},
     ]
 
 

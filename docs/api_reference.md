@@ -45,7 +45,7 @@ One optional firmware parameter can be sent with supported actions:
 |---|---|---|
 | `TIMER_BASED` | `duration` | Seconds, clamped to `1-255` |
 | `COUNT_BASED` | `count` | Repetitions, clamped to `1-255` |
-| `ANGLE_BASED` | `angle` | Degrees, clamped to `1-360` |
+| `ANGLE_BASED` | `angle` | Degrees, clamped to `1-1080` |
 
 ```python
 dog.perform_action(Action.FORWARD_INTERACTION, duration=3)

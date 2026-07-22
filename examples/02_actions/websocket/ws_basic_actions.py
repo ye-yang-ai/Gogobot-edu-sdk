@@ -29,7 +29,9 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from aidog_sdk import (
+    ANGLE_DEFAULT_DEG,
     ANGLE_BASED,
+    ANGLE_MAX_DEG,
     COUNT_BASED,
     TIMER_BASED,
     Action,
@@ -45,6 +47,22 @@ STATUS_NAMES = {
     1: "RUNNING",
     2: "KILLED",
 }
+
+
+def effective_angle_degrees(angle: int) -> int:
+    if angle <= 0:
+        return ANGLE_DEFAULT_DEG
+    return min(angle, ANGLE_MAX_DEG)
+
+
+def clamp_angle_option(action: Action, angle: Optional[int]) -> Optional[int]:
+    if angle is None or action not in ANGLE_BASED or angle <= ANGLE_MAX_DEG:
+        return angle
+    print(
+        f"angle {angle} exceeds max {ANGLE_MAX_DEG}; using {ANGLE_MAX_DEG}",
+        file=sys.stderr,
+    )
+    return ANGLE_MAX_DEG
 
 
 def require_confirmation(yes: bool) -> None:
@@ -89,7 +107,7 @@ def build_action_data(
     elif duration is not None and action in TIMER_BASED:
         param = max(1, min(255, int(duration)))
     elif angle is not None and action in ANGLE_BASED:
-        param = max(1, min(360, int(angle)))
+        param = effective_angle_degrees(int(angle))
 
     data = [int(action) & 0xFF]
     if param is not None:
@@ -145,6 +163,9 @@ def main() -> int:
     parser.add_argument("--yes", action="store_true", help="run without interactive confirmation")
     args = parser.parse_args()
 
+    action = resolve_action(int(args.action) if args.action.isdigit() else args.action)
+    angle = clamp_angle_option(action, args.angle)
+
     require_confirmation(args.yes)
     dog = AiDog()
     host = DevPcWebSocketHost(host=args.bind, port=args.port, dog=dog)
@@ -163,10 +184,10 @@ def main() -> int:
             time.sleep(args.settle)
 
         action, data = build_action_data(
-            args.action,
+            str(int(action)),
             count=args.count,
             duration=args.duration,
-            angle=args.angle,
+            angle=angle,
         )
         start_seq, _ = get_interaction_status(dog)
         print(f"[action] {action.name} data={data}")
@@ -174,7 +195,7 @@ def main() -> int:
             action,
             count=args.count,
             duration=args.duration,
-            angle=args.angle,
+            angle=angle,
             timeout_s=args.timeout,
             transport="ws",
         )
