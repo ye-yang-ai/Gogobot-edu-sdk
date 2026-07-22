@@ -27,7 +27,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from aidog_sdk import AiDog, resolve_action
+from aidog_sdk import ANGLE_BASED, ANGLE_MAX_DEG, AiDog, resolve_action
 
 
 def connect_robot(dog: AiDog, name_prefix: str, address: str | None) -> None:
@@ -35,6 +35,16 @@ def connect_robot(dog: AiDog, name_prefix: str, address: str | None) -> None:
         dog.connect(address=address)
     else:
         dog.connect(name_prefix)
+
+
+def clamp_angle_option(action, angle: int | None) -> int | None:
+    if angle is None or action not in ANGLE_BASED or angle <= ANGLE_MAX_DEG:
+        return angle
+    print(
+        f"angle {angle} exceeds max {ANGLE_MAX_DEG}; using {ANGLE_MAX_DEG}",
+        file=sys.stderr,
+    )
+    return ANGLE_MAX_DEG
 
 
 def main() -> int:
@@ -48,15 +58,17 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=10.0, help="action wait timeout in seconds")
     args = parser.parse_args()
 
+    action = resolve_action(int(args.action) if args.action.isdigit() else args.action)
+    angle = clamp_angle_option(action, args.angle)
+
     with AiDog() as dog:
         connect_robot(dog, args.name_prefix, args.address)
-        action = resolve_action(int(args.action) if args.action.isdigit() else args.action)
         print(f"[action] running {action.name} ({int(action)})")
         ok = dog.perform_action(
             action,
             count=args.count,
             duration=args.duration,
-            angle=args.angle,
+            angle=angle,
             timeout_s=args.timeout,
         )
         print(f"[action] done={ok}")

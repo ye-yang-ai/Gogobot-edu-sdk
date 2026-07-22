@@ -19,6 +19,10 @@ from enum import Enum, IntEnum
 from typing import Dict, List, Optional, Set, Tuple
 
 
+ANGLE_DEFAULT_DEG = 90
+ANGLE_MAX_DEG = 1080
+
+
 class Action(IntEnum):
     """Public robot motions, using firmware QRMotion_TypeDef IDs."""
 
@@ -194,8 +198,18 @@ ACTION_SPECS: Dict[Action, ActionSpec] = {
     Action.SNIFF_LEFT_INTERACTION: ActionSpec(Action.SNIFF_LEFT_INTERACTION, ParameterType.TIME, 3, "Sniff left turn"),
     Action.SNIFF_RIGHT_INTERACTION: ActionSpec(Action.SNIFF_RIGHT_INTERACTION, ParameterType.TIME, 3, "Sniff right turn"),
     Action.SNIFF_STEP_INTERACTION: ActionSpec(Action.SNIFF_STEP_INTERACTION, ParameterType.TIME, 3, "Sniff step in place"),
-    Action.LEFT_ANGLE_INTERACTION: ActionSpec(Action.LEFT_ANGLE_INTERACTION, ParameterType.ANGLE, 90, "Turn left by a specified angle"),
-    Action.RIGHT_ANGLE_INTERACTION: ActionSpec(Action.RIGHT_ANGLE_INTERACTION, ParameterType.ANGLE, 90, "Turn right by a specified angle"),
+    Action.LEFT_ANGLE_INTERACTION: ActionSpec(
+        Action.LEFT_ANGLE_INTERACTION,
+        ParameterType.ANGLE,
+        ANGLE_DEFAULT_DEG,
+        "Turn left by a specified angle",
+    ),
+    Action.RIGHT_ANGLE_INTERACTION: ActionSpec(
+        Action.RIGHT_ANGLE_INTERACTION,
+        ParameterType.ANGLE,
+        ANGLE_DEFAULT_DEG,
+        "Turn right by a specified angle",
+    ),
 }
 
 
